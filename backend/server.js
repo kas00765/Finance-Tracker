@@ -7,6 +7,7 @@ import categoryRoutes from './routes/categories.js';
 import transactionRoutes from './routes/transactions.js';
 import userRoutes from './routes/users.js';
 import budgetRoutes from './routes/budgets.js';
+import recurringRoutes from './routes/recurring.js';
 
 dotenv.config();
 
@@ -23,6 +24,7 @@ app.use('/api/categories', categoryRoutes);
 app.use('/api/transactions', transactionRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/budgets', budgetRoutes);
+app.use('/api/recurring', recurringRoutes);
 
 app.use((req, res) => res.status(404).json({ error: 'Not found' }));
 
