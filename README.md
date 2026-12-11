@@ -39,6 +39,18 @@ npm run dev
 ```
 Runs on http://localhost:5173 and proxies `/api` calls to the backend.
 
+## Deploy on Render Free with Neon Free
+
+The [Render Blueprint](render.yaml) builds the React frontend and starts one Express web service. The frontend, client-side routes such as `/recurring`, and the API share the same HTTPS address.
+
+1. Create a Free PostgreSQL project in [Neon](https://console.neon.tech/). For a new, empty database, run [schema.sql](backend/db/schema.sql), then [migration_integrity.sql](backend/db/migration_integrity.sql), then [migration_recurring.sql](backend/db/migration_recurring.sql) in the Neon SQL Editor. Use the upgrade instructions below for an existing Finance Guard database.
+2. In Neon, choose **Connect**, select the database you initialized, and copy the pooled connection string including its SSL parameters.
+3. In the [Render dashboard](https://dashboard.render.com/), choose **New → Blueprint**, connect this GitHub repository, and select a branch containing `render.yaml`. Use `deploy/render-neon` to deploy this setup before merge, or `main` once it contains the setup.
+4. Enter the Neon connection string for **DATABASE_URL** when prompted and apply the Blueprint. Render generates **JWT_SECRET** and provides the port. Keep the connection string in Render's environment settings.
+5. Open the service URL after the deploy succeeds. Visit `/api/health` for the server status, then sign up and create a transaction to verify database access. Refresh `/recurring` directly to check client-side routing.
+
+The free web service sleeps after 15 idle minutes. Allow about a minute for the first visit to wake it. See [Render's free limits](https://render.com/docs/free) and [Neon's free allowances](https://neon.com/pricing).
+
 ## What's built
 - [x] Auth: signup/login with JWT, bcrypt password hashing
 - [x] Recurring schedules: weekly/monthly/yearly bills and income, due dates, recording, skipping, pause/resume, and editing
@@ -111,10 +123,9 @@ npm run format:check
 ```
 Backend tests run the Express routes against a temporary in-memory PostgreSQL engine (PGlite), including actual constraints, migrations, calendar dates, and signup rollback. They do not connect to your configured database. Frontend unit tests cover sessions, filters, summaries, CSV escaping, date boundaries, and budget/currency math.
 
-Playwright runs desktop and mobile flows against the production build with mocked API and exchange-rate responses. It starts its own preview server on port 5173. Run `npm run build` again after source edits before browser tests. To use installed Edge on Windows, set `$env:PLAYWRIGHT_CHANNEL='msedge'` in PowerShell before running `npm run test:e2e`. Use `npm run format` after editing frontend files. GitHub Actions runs all checks on pushes and pull requests.
+Playwright starts the production Express server on port 5173 to serve the built frontend. Browser flows mock API and exchange-rate responses. The hosting check exercises the real HTTP routes without connecting to a database. Install dependencies in both directories and run `npm run build` again after frontend edits before browser tests. To use installed Edge on Windows, set `$env:PLAYWRIGHT_CHANNEL='msedge'` in PowerShell before running `npm run test:e2e`. Use `npm run format` after editing frontend files. GitHub Actions runs all checks on pushes and pull requests.
 
 ## Not built yet (your next steps)
-- Deployment (Vercel for frontend, Render/Railway for backend + DB)
 - Automatic background posting and recurring notifications
 
 ## A note on getting it running

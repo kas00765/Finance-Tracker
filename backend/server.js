@@ -1,6 +1,9 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import { accessSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import authRoutes from './routes/auth.js';
 import categoryRoutes from './routes/categories.js';
@@ -25,6 +28,23 @@ app.use('/api/transactions', transactionRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/budgets', budgetRoutes);
 app.use('/api/recurring', recurringRoutes);
+
+if (process.env.NODE_ENV === 'production') {
+  if (!process.env.DATABASE_URL || !process.env.JWT_SECRET) {
+    throw new Error('Set DATABASE_URL and JWT_SECRET before starting the production server.');
+  }
+  const dist = fileURLToPath(new URL('../frontend/dist/', import.meta.url));
+  const indexFile = join(dist, 'index.html');
+  accessSync(indexFile);
+
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+  app.use(express.static(dist, { index: false }));
+  app.get('*', (req, res, next) => {
+    // Browser navigation uses React Router. Missing asset URLs should still return 404.
+    if (req.path.startsWith('/assets/') || extname(req.path) || !req.accepts('html')) return next();
+    res.sendFile(indexFile);
+  });
+}
 
 app.use((req, res) => res.status(404).json({ error: 'Not found' }));
 

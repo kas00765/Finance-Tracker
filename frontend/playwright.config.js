@@ -18,7 +18,13 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: 'npm run preview -- --host 127.0.0.1 --port 5173',
+    command: 'node ../backend/server.js',
+    env: {
+      NODE_ENV: 'production',
+      PORT: '5173',
+      DATABASE_URL: 'postgresql://unused:unused@127.0.0.1:1/unused',
+      JWT_SECRET: 'local-browser-tests-only',
+    },
     url: 'http://127.0.0.1:5173',
     reuseExistingServer: false,
   },
