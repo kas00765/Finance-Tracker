@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   ChartNoAxesCombined,
   Target,
+  Repeat2,
   Settings,
   Sun,
   Moon,
@@ -16,6 +17,7 @@ export default function Navbar() {
   const items = [
     ['/', 'Overview', LayoutDashboard],
     ['/budgets', 'Budgets', Target],
+    ['/recurring', 'Recurring', Repeat2],
     ['/reports', 'Reports', ChartNoAxesCombined],
     ['/settings', 'Settings', Settings],
   ];

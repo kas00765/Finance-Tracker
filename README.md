@@ -7,7 +7,7 @@ A full-stack app to log income/expenses, categorize them, and see spending trend
 ## Project structure
 ```
 finance-tracker/
-  backend/     Express API (auth, transactions, categories)
+  backend/     Express API (auth, transactions, recurring schedules, categories)
   frontend/    React app (Vite)
 ```
 
@@ -19,6 +19,7 @@ Create a Postgres database, then run the schema:
 createdb finance_tracker
 psql -d finance_tracker -f backend/db/schema.sql
 psql -d finance_tracker -f backend/db/migration_integrity.sql
+psql -d finance_tracker -f backend/db/migration_recurring.sql
 ```
 
 ### 2. Backend
@@ -40,6 +41,7 @@ Runs on http://localhost:5173 and proxies `/api` calls to the backend.
 
 ## What's built
 - [x] Auth: signup/login with JWT, bcrypt password hashing
+- [x] Recurring schedules: weekly/monthly/yearly bills and income, due dates, recording, skipping, pause/resume, and editing
 - [x] Transactions: labeled add/edit dialogs with currency selection, pending states, and confirmation before deletion
 - [x] Categories: default categories seeded on signup, custom categories (add/delete on the Settings page)
 - [x] Overview: net cash flow, income, expenses, savings rate, average monthly spending, largest expense, monthly cash-flow chart, and category breakdown
@@ -68,12 +70,25 @@ Choose **Import CSV** on the Overview page. Select a UTF-8 CSV or TSV file (up t
 
 Finance Guard transaction exports can be imported with the default mappings. Formula-protection apostrophes in exported notes/category names are preserved as literal text, so those fields may require editing before reimporting. The importer does not alter existing transactions or create categories. No database migration is needed for this feature.
 
+## Recurring transactions
+
+Open **Recurring** to save a bill or income schedule with an amount, original currency, category, first date, and optional inclusive end date. Choose weekly, monthly, or yearly. Creating a schedule does not create a transaction or move money.
+
+- Review a due schedule and choose **Record occurrence** to add one transaction dated on that scheduled day. Missed dates are handled one at a time. **Skip next** advances without recording and requires confirmation.
+- Monthly schedules retain their original day: January 31 becomes February 28/29, then March 31. Yearly February 29 schedules use February 28 in ordinary years and return to February 29 in leap years.
+- Pause keeps the next date unchanged. Resume leaves missed dates available to record or skip. A schedule becomes complete after its final occurrence is handled.
+- Edit the name, amount, currency, type, category, or note for subsequent recordings. Previously recorded transactions stay unchanged. To change cadence or date boundaries, create a replacement schedule and pause or delete the old one.
+- Recording, skipping, edits, and deletion use version checks and a database transaction. Repeated or stale actions cannot advance another occurrence. Deleting a recorded transaction does not reset its schedule. Deleting a schedule keeps previously recorded transactions.
+
+Run `backend/db/migration_recurring.sql` after the integrity migration before starting this version. It adds schedule and occurrence tables without changing existing financial records. The recurring screen does not require exchange rates. No background scheduler or notification service is included.
+
 ## If you already had the app running (upgrading)
 Run these migrations in order against your existing database before starting the updated backend (safe to rerun):
 ```bash
 psql -d finance_tracker -f backend/db/migration_currency.sql
 psql -d finance_tracker -f backend/db/migration_budgets.sql
 psql -d finance_tracker -f backend/db/migration_integrity.sql
+psql -d finance_tracker -f backend/db/migration_recurring.sql
 ```
 The integrity migration records each budget's currency, adds category ownership constraints, and checks transaction amounts, budget amounts, and budget months. Existing budgets are assigned their owner's **current home currency** because the old schema did not save their original currency. Review those budgets if you changed your home currency previously; the original currency cannot be recovered automatically. New budgets retain their saved currency when home currency changes, and the Budgets page converts both limits and spending for comparison. Editing a budget displays its original amount and currency.
 
@@ -100,7 +115,7 @@ Playwright runs desktop and mobile flows against the production build with mocke
 
 ## Not built yet (your next steps)
 - Deployment (Vercel for frontend, Render/Railway for backend + DB)
-- Recurring transactions
+- Automatic background posting and recurring notifications
 
 ## A note on getting it running
 Running the app requires a PostgreSQL database, the schema/migrations above, and backend environment variables. Currency conversion uses the Frankfurter API. The regression tests use an isolated database and mocked network responses; they do not require your database or exchange-rate service.

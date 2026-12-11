@@ -28,6 +28,14 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  getRecurring: () => request('/recurring'),
+  createRecurring: (data) => request('/recurring', { method: 'POST', body: JSON.stringify(data) }),
+  updateRecurring: (id, data) =>
+    request(`/recurring/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  recurringAction: (id, action, data) =>
+    request(`/recurring/${id}/${action}`, { method: 'POST', body: JSON.stringify(data) }),
+  deleteRecurring: (id, version) =>
+    request(`/recurring/${id}`, { method: 'DELETE', body: JSON.stringify({ version }) }),
   signup: (email, password) =>
     request('/auth/signup', { method: 'POST', body: JSON.stringify({ email, password }) }),
   login: (email, password) =>

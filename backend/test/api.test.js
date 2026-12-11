@@ -11,6 +11,7 @@ import transactions from '../routes/transactions.js';
 import budgets from '../routes/budgets.js';
 import users from '../routes/users.js';
 import categories from '../routes/categories.js';
+import recurring from '../routes/recurring.js';
 
 process.env.JWT_SECRET = 'integration-tests-only-secret';
 const token = jwt.sign({ userId: 1 }, process.env.JWT_SECRET);
@@ -20,10 +21,12 @@ const connect = pool.connect;
 let server, base;
 const schema = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
 const migration = await readFile(new URL('../db/migration_integrity.sql', import.meta.url), 'utf8');
+const recurringMigration = await readFile(new URL('../db/migration_recurring.sql', import.meta.url), 'utf8');
 
 before(async () => {
   await db.exec(schema);
   await db.exec(migration);
+  await db.exec(recurringMigration);
   pool.query = (sql, params) => db.query(sql, params);
   pool.connect = async () => ({ query: (sql, params) => db.query(sql, params), release() {} });
   const app = express();
@@ -34,6 +37,7 @@ before(async () => {
   app.use('/budgets', budgets);
   app.use('/users', users);
   app.use('/categories', categories);
+  app.use('/recurring', recurring);
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   base = `http://127.0.0.1:${server.address().port}`;
@@ -278,4 +282,92 @@ test('imports accept 500 records and require an authenticated account', async ()
   const rows = Array.from({ length: 500 }, (_, i) => importRow({ note: `Record ${i} ${"x".repeat(300)}` }));
   assert.equal((await request('/transactions/import', 'POST', { rows }, 'invalid')).status, 401);
   assert.deepEqual((await request('/transactions/import', 'POST', { rows })).body, { imported: 500, skipped: 0 });
+});
+
+const schedule = (extra = {}) => ({ name: 'Rent', amount: '1200', type: 'expense', currency: 'USD', categoryId: 1, frequency: 'monthly', startDate: '2024-01-31', endDate: null, note: 'Apartment', ...extra });
+const today = () => new Date().toISOString().slice(0, 10);
+async function makeSchedule(extra = {}) { return (await request('/recurring', 'POST', schedule(extra))).body.id; }
+
+test('recurring creates no transactions, records one due occurrence, and rejects duplicate retries', async () => {
+  const id = await makeSchedule();
+  assert.ok(id);
+  assert.equal((await request('/transactions')).body.length, 0);
+  const result = await request(`/recurring/${id}/record`, 'POST', { version: 1, today: today() });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.date, '2024-01-31');
+  assert.equal(result.body.next_date, '2024-02-29');
+  assert.equal((await request(`/recurring/${id}/record`, 'POST', { version: 1, today: today() })).status, 409);
+  await request(`/recurring/${id}/record`, 'POST', { version: 2, today: today() });
+  const rule = (await request('/recurring')).body[0];
+  assert.equal(rule.next_date, '2024-03-31');
+  const rows = (await request('/transactions')).body;
+  assert.equal(rows.length, 2); assert.equal(rows[0].currency, 'USD');
+  await request(`/transactions/${rows[0].id}`, 'DELETE');
+  assert.equal((await db.query('SELECT * FROM recurring_occurrences')).rows.length, 2);
+  assert.equal((await request(`/recurring/${id}/record`, 'POST', { version: 2, today: today() })).status, 409);
+});
+
+test('recurring ownership applies to all actions and category constraints', async () => {
+  const id = await makeSchedule();
+  const other = jwt.sign({ userId: 2 }, process.env.JWT_SECRET);
+  assert.deepEqual((await request('/recurring', 'GET', undefined, other)).body, []);
+  for (const [suffix, method, body] of [['/record', 'POST', { today: today() }], ['/skip', 'POST', {}], ['/pause', 'POST', { paused: true }], ['', 'PUT', { ...schedule(), frequency: undefined, startDate: undefined, endDate: undefined }], ['', 'DELETE', {}]]) {
+    assert.equal((await request(`/recurring/${id}${suffix}`, method, { ...body, version: 1 }, other)).status, 404);
+  }
+  assert.equal((await request('/recurring', 'POST', schedule({ categoryId: 2 }))).status, 400);
+  await assert.rejects(db.query('UPDATE recurring_transactions SET category_id=2 WHERE id=$1', [id]));
+  assert.equal((await request('/categories/1', 'DELETE')).status, 204);
+  assert.equal((await request('/recurring')).body[0].category_id, null);
+});
+
+test('pause, resume, skip, completion, and deletion preserve recorded history', async () => {
+  const id = await makeSchedule({ endDate: '2024-02-29' });
+  await request(`/recurring/${id}/pause`, 'POST', { version: 1, paused: true });
+  assert.equal((await request(`/recurring/${id}/record`, 'POST', { version: 2, today: today() })).status, 400);
+  await request(`/recurring/${id}/pause`, 'POST', { version: 2, paused: false });
+  assert.equal((await request('/recurring')).body[0].next_date, '2024-01-31');
+  await request(`/recurring/${id}/skip`, 'POST', { version: 3 });
+  assert.equal((await request('/transactions')).body.length, 0);
+  await request(`/recurring/${id}/record`, 'POST', { version: 4, today: today() });
+  assert.equal((await request('/recurring')).body[0].next_date, null);
+  assert.equal((await request(`/recurring/${id}/skip`, 'POST', { version: 5 })).status, 400);
+  assert.equal((await request(`/recurring/${id}`, 'DELETE', { version: 5 })).status, 200);
+  assert.equal((await request('/transactions')).body.length, 1);
+});
+
+test('schedule edits affect only future recordings and reject stale or changed timing', async () => {
+  const id = await makeSchedule();
+  await request(`/recurring/${id}/record`, 'POST', { version: 1, today: today() });
+  const { frequency, startDate, endDate, ...details } = schedule({ amount: '1500', currency: 'EUR' });
+  assert.equal((await request(`/recurring/${id}`, 'PUT', { ...details, version: 1 })).status, 409);
+  assert.equal((await request(`/recurring/${id}`, 'PUT', { ...details, version: 2, startDate })).status, 400);
+  assert.equal((await request(`/recurring/${id}`, 'PUT', { ...details, version: 2 })).status, 200);
+  await request(`/recurring/${id}/record`, 'POST', { version: 3, today: today() });
+  const rows = (await request('/transactions')).body;
+  assert.equal(rows[0].currency, 'EUR'); assert.equal(rows[1].currency, 'USD');
+});
+
+test('recurring validates inputs and disallows recording future occurrences', async () => {
+  for (const extra of [{ amount: 0 }, { name: ' ' }, { currency: undefined }, { currency: 'ZZZ' }, { frequency: 'daily' }, { startDate: '2026-02-30' }, { endDate: '2023-01-01' }, { note: 'x'.repeat(2001) }]) {
+    assert.equal((await request('/recurring', 'POST', schedule(extra))).status, 400);
+  }
+  const id = await makeSchedule({ startDate: '9999-01-01' });
+  assert.equal((await request(`/recurring/${id}/record`, 'POST', { version: 1, today: today() })).status, 400);
+  assert.equal((await request(`/recurring/${id}/record`, 'POST', { version: 1, today: '9999-01-01' })).status, 400);
+  assert.equal((await request(`/recurring/${id}/skip`, 'POST', {})).status, 400);
+  assert.equal((await request(`/recurring/${id}/pause`, 'POST', { version: 1, paused: 'true' })).status, 400);
+});
+
+test('recurring rolls back the transaction and cursor when recording fails', async () => {
+  const id = await makeSchedule();
+  await db.exec(`CREATE FUNCTION fail_occurrence_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test occurrence failure'; END $$;
+    CREATE TRIGGER fail_occurrence_test BEFORE INSERT ON recurring_occurrences FOR EACH ROW EXECUTE FUNCTION fail_occurrence_test();`);
+  try {
+    assert.equal((await request(`/recurring/${id}/record`, 'POST', { version: 1, today: today() })).status, 500);
+    assert.equal((await request('/transactions')).body.length, 0);
+    assert.equal((await request('/recurring')).body[0].version, 1);
+  } finally { await db.exec('DROP TRIGGER fail_occurrence_test ON recurring_occurrences; DROP FUNCTION fail_occurrence_test();'); }
+  assert.equal((await request(`/recurring/${id}/record`, 'POST', { version: 1, today: today() })).status, 200);
+  await db.exec(recurringMigration);
+  assert.equal((await request('/recurring')).body[0].next_date, '2024-02-29');
 });

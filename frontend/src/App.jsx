@@ -11,6 +11,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const Reports = lazy(() => import('./pages/Reports.jsx'));
 const Settings = lazy(() => import('./pages/Settings.jsx'));
 const Budgets = lazy(() => import('./pages/Budgets.jsx'));
+const Recurring = lazy(() => import('./pages/Recurring.jsx'));
 
 export const AuthContext = createContext(null);
 export function useAuth() {
@@ -147,6 +148,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <Settings />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/recurring"
+              element={
+                <ProtectedRoute>
+                  <Recurring />
                 </ProtectedRoute>
               }
             />

@@ -1396,3 +1396,55 @@ tfoot {
     flex-direction: column;
   }
 }
+.recurring-explainer {
+  align-items: flex-start;
+}
+.recurring-explainer svg {
+  flex-shrink: 0;
+}
+.recurring-summary {
+  margin: 20px 0;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.recurring-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.recurring-card {
+  min-width: 0;
+}
+.recurring-card h2 {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.recurring-card p {
+  margin-top: 12px;
+}
+.recurring-amount {
+  font-size: 24px;
+  font-weight: 600;
+}
+.recurring-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.recurring-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 22px;
+}
+.recurring-actions button {
+  font-size: 12px;
+  padding: 10px 12px;
+}
+.recurring-help {
+  margin-top: 18px;
+}
+@media (max-width: 760px) {
+  .recurring-grid {
+    grid-template-columns: 1fr;
+  }
+}

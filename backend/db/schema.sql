@@ -38,4 +38,4 @@ CREATE TABLE IF NOT EXISTS budgets (
   UNIQUE(user_id, category_id, month)
 );
 
--- Apply migration_integrity.sql after this schema, including on fresh installs.
+-- Apply migration_integrity.sql and migration_recurring.sql after this schema, including on fresh installs.
